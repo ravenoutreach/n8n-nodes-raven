@@ -1,0 +1,244 @@
+{
+  "name": "Research new HubSpot companies and add a task with a first message",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Research new HubSpot companies\n\nWhen a company is added to HubSpot, Raven reads its website, checks whether it's a good fit, finds the email it publishes and writes a first message. Good fits get a task in HubSpot with all of it. Nothing on the company itself is changed.\n\n### Setup\n1. Install `@ravenoutreach/n8n-nodes-raven` under **Settings > Community nodes**.\n2. Make a Raven API key at https://ravenoutreach.com/app/keys and save it as a **Raven API** credential.\n3. Connect HubSpot twice: a developer app for the trigger, and an app token for the other two steps.\n4. In **Raven: Research the Company**, say what you sell and who is a good fit. Without the second, every company counts as one.\n\nEach company takes a little of your Raven team's paid time.",
+        "width": 460,
+        "height": 420
+      },
+      "id": "node-1",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "eventsUi": {
+          "eventValues": [
+            {
+              "name": "company.creation"
+            }
+          ]
+        },
+        "additionalFields": {}
+      },
+      "id": "node-2",
+      "name": "New Company in HubSpot",
+      "type": "n8n-nodes-base.hubspotTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "raven-hubspot-company"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "company",
+        "operation": "get",
+        "companyId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.companyId }}"
+        },
+        "additionalFields": {}
+      },
+      "id": "node-3",
+      "name": "Get the Company",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.properties.domain?.value || $json.properties.website?.value }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-4",
+      "name": "Has a Website?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "outreach",
+        "operation": "draft",
+        "url": "={{ $json.properties.domain?.value || $json.properties.website?.value }}",
+        "outreachProduct": "",
+        "outreachChannel": "email",
+        "findEmail": true,
+        "outreachOptions": {
+          "brief": ""
+        }
+      },
+      "id": "node-5",
+      "name": "Raven: Research the Company",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.matches !== false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-6",
+      "name": "Good Fit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "engagement",
+        "operation": "create",
+        "type": "task",
+        "metadata": {
+          "subject": "=Write to {{ $json.company || $json.website }}",
+          "body": "={{ $json.summary }}<br><br><b>Why they fit:</b> {{ $json.fit_reason }}<br><b>Published email:</b> {{ $json.contact?.email || 'none found' }}<br><br><b>{{ $json.subject }}</b><br>{{ $json.message.replaceAll('\\n', '<br>') }}",
+          "forObjectType": "COMPANY",
+          "status": "NOT_STARTED"
+        },
+        "additionalFields": {
+          "associations": {
+            "companyIds": "={{ $('Get the Company').item.json.companyId }}"
+          }
+        }
+      },
+      "id": "node-7",
+      "name": "Add a Task",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "New Company in HubSpot": {
+      "main": [
+        [
+          {
+            "node": "Get the Company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the Company": {
+      "main": [
+        [
+          {
+            "node": "Has a Website?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a Website?": {
+      "main": [
+        [
+          {
+            "node": "Raven: Research the Company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raven: Research the Company": {
+      "main": [
+        [
+          {
+            "node": "Good Fit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Good Fit?": {
+      "main": [
+        [
+          {
+            "node": "Add a Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

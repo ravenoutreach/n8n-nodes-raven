@@ -1,0 +1,263 @@
+{
+  "name": "Find the published email of every website in a Google Sheet",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Find the email each website publishes\n\nFor each website in the sheet, Raven looks for the email it publishes, notes the page it's on, and checks that the address can get mail. Free, up to your plan's daily number of checks.\n\n### Setup\n1. Install `@ravenoutreach/n8n-nodes-raven` under **Settings > Community nodes**.\n2. Make a Raven API key at https://ravenoutreach.com/app/keys and save it as a **Raven API** credential.\n3. Make a sheet with a tab called **Websites** and these columns: `website`, `status`, `email`, `email_type`, `source_url`, `phone`, `reason`.\n4. Connect Google Sheets and choose the sheet in both Google Sheets steps.\n\nRows that already have a `status` are left alone.",
+        "width": 460,
+        "height": 420
+      },
+      "id": "node-1",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "node-2",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Websites"
+        },
+        "options": {}
+      },
+      "id": "node-3",
+      "name": "Read Websites",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.website && !$json.status }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-4",
+      "name": "Not Done Yet?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "find",
+        "url": "={{ $json.website }}"
+      },
+      "id": "node-5",
+      "name": "Raven: Find the Email",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Websites"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "website": "={{ $('Not Done Yet?').item.json.website }}",
+            "status": "={{ $json.error || $json.status }}",
+            "email": "={{ $json.email || '' }}",
+            "email_type": "={{ $json.email_type || '' }}",
+            "source_url": "={{ $json.source_url || '' }}",
+            "phone": "={{ $json.phone || '' }}",
+            "reason": "={{ $json.reason || '' }}"
+          },
+          "matchingColumns": [
+            "website"
+          ],
+          "schema": [
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email_type",
+              "displayName": "email_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-6",
+      "name": "Write Results",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Read Websites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Websites": {
+      "main": [
+        [
+          {
+            "node": "Not Done Yet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not Done Yet?": {
+      "main": [
+        [
+          {
+            "node": "Raven: Find the Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raven: Find the Email": {
+      "main": [
+        [
+          {
+            "node": "Write Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

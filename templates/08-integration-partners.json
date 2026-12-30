@@ -1,0 +1,328 @@
+{
+  "name": "Find products to integrate with",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Find products to integrate with\n\nFill in the form with an ecosystem and who your customers are. A Raven team looks for products that serve the same people and take on partners, and posts each one to Slack.\n\n### Setup\n1. Install `@ravenoutreach/n8n-nodes-raven` under **Settings > Community nodes**.\n2. Make a Raven API key at https://ravenoutreach.com/app/keys and save it as a **Raven API** credential.\n3. Connect Slack and choose a channel in **Post to Slack**.\n\nThe team's time is paid from your Raven funds. **Budget (USD)** is the most one run can cost: it's set to $5.",
+        "width": 460,
+        "height": 460
+      },
+      "id": "node-1",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Find integration partners",
+        "formDescription": "A Raven team looks for them. It takes up to two hours.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Ecosystem",
+              "placeholder": "Stripe, Shopify, Notion",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Who your customers are",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "What you sell",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-2",
+      "name": "Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "08-raven-form"
+    },
+    {
+      "parameters": {
+        "resource": "team",
+        "operation": "create",
+        "brief": "={{ 'Independent software products for ' + $json['Who your customers are'] + ' in the ' + $json['Ecosystem'] + ' ecosystem that list integrations or a partner program and publish a partnerships or founder email.' }}",
+        "product": "={{ $json['What you sell'] }}",
+        "budgetUsd": 5,
+        "targetLeads": 20,
+        "unattended": true,
+        "teamOptions": {
+          "maxLeadsPerDomain": 1
+        }
+      },
+      "id": "node-3",
+      "name": "Raven: Create the Team",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "minutes"
+      },
+      "id": "node-4",
+      "name": "Wait 10 Minutes",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "team",
+        "operation": "get",
+        "teamId": "={{ $('Raven: Create the Team').first().json.id }}"
+      },
+      "id": "node-5",
+      "name": "Check on the Team",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.still_working && $runIndex < 11 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-6",
+      "name": "Still Working?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "getMany",
+        "leadsTeamId": "={{ $('Raven: Create the Team').first().json.id }}",
+        "returnAll": true
+      },
+      "id": "node-7",
+      "name": "Get Leads",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-8",
+      "name": "Has an Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#partnerships"
+        },
+        "text": "=*{{ $json.company || $json.website }}* could be a partner\n*Email:* {{ $json.email }} ({{ $json.source_url }})\n*Why:* {{ $json.fit_reason }}\n*Opening line:* {{ $json.opening_line }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "node-9",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1540,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "team",
+        "operation": "setState",
+        "teamId": "={{ $('Raven: Create the Team').first().json.id }}",
+        "teamAction": "archive"
+      },
+      "id": "node-10",
+      "name": "Archive the Team",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        200
+      ],
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Form": {
+      "main": [
+        [
+          {
+            "node": "Raven: Create the Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raven: Create the Team": {
+      "main": [
+        [
+          {
+            "node": "Wait 10 Minutes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 10 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Check on the Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check on the Team": {
+      "main": [
+        [
+          {
+            "node": "Still Working?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still Working?": {
+      "main": [
+        [
+          {
+            "node": "Wait 10 Minutes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads": {
+      "main": [
+        [
+          {
+            "node": "Has an Email?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Archive the Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has an Email?": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

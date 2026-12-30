@@ -1,0 +1,527 @@
+{
+  "name": "Find new agency partners every week",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Find new agency partners every week\n\nEvery Monday, a Raven team looks for agencies that match your brief and adds them to a Google Sheet, with a published email and an opening line for each. People already in the sheet are left out: their emails are hashed in n8n, and only the hashes go to Raven.\n\n### Setup\n1. Install `@ravenoutreach/n8n-nodes-raven` under **Settings > Community nodes**.\n2. Make a Raven API key at https://ravenoutreach.com/app/keys and save it as a **Raven API** credential.\n3. Make a sheet with a tab called **Agencies** and these columns: `email`, `first_name`, `last_name`, `title`, `company`, `website`, `phone`, `country`, `opening_line`, `fit_reason`, `source_url`.\n4. Connect Google Sheets and choose the sheet in both Google Sheets steps.\n5. In **Raven: Create the Team**, describe who to find (there's an example) and what you offer them.\n\nThe team's time is paid from your Raven funds. **Budget (USD)** is the most one run can cost: it's set to $5.\n\nAt the end the team is archived and its research is deleted. The leads stay in your sheet and in the team's list in Raven.",
+        "width": 460,
+        "height": 600
+      },
+      "id": "node-1",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "node-2",
+      "name": "Every Week",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Agencies"
+        },
+        "options": {}
+      },
+      "id": "node-3",
+      "name": "Read Earlier Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const emails = $input.all().map((item) => item.json.email).filter(Boolean);\nreturn [{ json: { emails: emails.join('\\n') } }];"
+      },
+      "id": "node-4",
+      "name": "List Who to Leave Out",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "team",
+        "operation": "create",
+        "brief": "Independent Shopify and Webflow agencies in the United States with 2 to 25 people. They show client work on their site and publish a studio or founder email.",
+        "product": "",
+        "budgetUsd": 5,
+        "targetLeads": 20,
+        "unattended": true,
+        "teamOptions": {
+          "name": "={{ 'Agencies ' + $now.toFormat('yyyy-MM-dd') }}",
+          "maxLeadsPerDomain": 1,
+          "excludeEmails": "={{ $json.emails }}"
+        }
+      },
+      "id": "node-5",
+      "name": "Raven: Create the Team",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "minutes"
+      },
+      "id": "node-6",
+      "name": "Wait 10 Minutes",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "team",
+        "operation": "get",
+        "teamId": "={{ $('Raven: Create the Team').first().json.id }}"
+      },
+      "id": "node-7",
+      "name": "Check on the Team",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.still_working && $runIndex < 11 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-8",
+      "name": "Still Working?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "getMany",
+        "leadsTeamId": "={{ $('Raven: Create the Team').first().json.id }}",
+        "returnAll": true
+      },
+      "id": "node-9",
+      "name": "Get Leads",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-10",
+      "name": "Has an Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Agencies"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $json.email }}",
+            "first_name": "={{ $json.first_name }}",
+            "last_name": "={{ $json.last_name }}",
+            "title": "={{ $json.title }}",
+            "company": "={{ $json.company }}",
+            "website": "={{ $json.website }}",
+            "phone": "={{ $json.phone }}",
+            "country": "={{ $json.country }}",
+            "opening_line": "={{ $json.opening_line }}",
+            "fit_reason": "={{ $json.fit_reason }}",
+            "source_url": "={{ $json.source_url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_name",
+              "displayName": "last_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "country",
+              "displayName": "country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "opening_line",
+              "displayName": "opening_line",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fit_reason",
+              "displayName": "fit_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-11",
+      "name": "Add to the Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "team",
+        "operation": "setState",
+        "teamId": "={{ $('Raven: Create the Team').first().json.id }}",
+        "teamAction": "archive"
+      },
+      "id": "node-12",
+      "name": "Archive the Team",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        200
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "team",
+        "operation": "purge",
+        "teamId": "={{ $('Raven: Create the Team').first().json.id }}"
+      },
+      "id": "node-13",
+      "name": "Purge Its Research",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        200
+      ],
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Every Week": {
+      "main": [
+        [
+          {
+            "node": "Read Earlier Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Earlier Leads": {
+      "main": [
+        [
+          {
+            "node": "List Who to Leave Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Who to Leave Out": {
+      "main": [
+        [
+          {
+            "node": "Raven: Create the Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raven: Create the Team": {
+      "main": [
+        [
+          {
+            "node": "Wait 10 Minutes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 10 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Check on the Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check on the Team": {
+      "main": [
+        [
+          {
+            "node": "Still Working?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still Working?": {
+      "main": [
+        [
+          {
+            "node": "Wait 10 Minutes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads": {
+      "main": [
+        [
+          {
+            "node": "Has an Email?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Archive the Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has an Email?": {
+      "main": [
+        [
+          {
+            "node": "Add to the Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive the Team": {
+      "main": [
+        [
+          {
+            "node": "Purge Its Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

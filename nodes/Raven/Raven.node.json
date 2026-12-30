@@ -1,0 +1,11 @@
+{
+  "node": "@ravenoutreach/n8n-nodes-raven.raven",
+  "nodeVersion": "1.0",
+  "codexVersion": "1.0",
+  "categories": ["Sales", "Marketing & Content"],
+  "resources": {
+    "credentialDocumentation": [{ "url": "https://ravenoutreach.com/docs/authentication" }],
+    "primaryDocumentation": [{ "url": "https://ravenoutreach.com/docs/integrations" }]
+  },
+  "alias": ["leads", "lead generation", "prospecting", "email finder", "outreach", "cold email"]
+}

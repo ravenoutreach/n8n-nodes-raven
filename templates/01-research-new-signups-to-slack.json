@@ -1,0 +1,181 @@
+{
+  "name": "Research new signups and post good fits to Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Research new signups, post good fits to Slack\n\nWhen someone signs up with a work email, Raven reads their company's website, checks whether it's a good fit, finds the email it publishes and writes a first message. Good fits go to Slack.\n\n### Setup\n1. Install `@ravenoutreach/n8n-nodes-raven` under **Settings > Community nodes**.\n2. Make a Raven API key at https://ravenoutreach.com/app/keys and save it as a **Raven API** credential.\n3. In **Raven: Research the Company**, say what you sell and who is a good fit. Without the second, every company counts as one.\n4. Connect Slack and choose a channel.\n5. Send signups to the webhook as JSON with `email`, `website` or both.\n\nEach company takes a little of your Raven team's paid time.",
+        "width": 460,
+        "height": 420
+      },
+      "id": "node-1",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "raven-new-signup",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-2",
+      "name": "New Signup",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "raven-new-signup"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The website they gave, or the one behind their work email.\nconst free = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com', 'aol.com', 'gmx.com']);\nconst out = [];\nfor (const [i, item] of $input.all().entries()) {\n  const signup = item.json.body ?? item.json;\n  const domain = String(signup.email ?? '').split('@')[1]?.trim().toLowerCase();\n  const website = String(signup.website ?? '').trim() || (domain && !free.has(domain) ? domain : '');\n  if (website) out.push({ json: { website, signup_email: signup.email ?? '' }, pairedItem: { item: i } });\n}\nreturn out;"
+      },
+      "id": "node-3",
+      "name": "Find Their Website",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "outreach",
+        "operation": "draft",
+        "url": "={{ $json.website }}",
+        "outreachProduct": "",
+        "outreachChannel": "email",
+        "findEmail": true,
+        "outreachOptions": {
+          "brief": ""
+        }
+      },
+      "id": "node-4",
+      "name": "Raven: Research the Company",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.matches !== false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-5",
+      "name": "Good Fit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#new-signups"
+        },
+        "text": "=*{{ $json.company || $json.website }}* signed up and looks like a good fit\n{{ $json.summary }}\n*Why:* {{ $json.fit_reason }}\n*Signed up as:* {{ $('Find Their Website').item.json.signup_email || 'no email given' }}\n*Published email:* {{ $json.contact?.email || 'none found' }}\n*First message:*\n{{ $json.message }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "node-6",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "New Signup": {
+      "main": [
+        [
+          {
+            "node": "Find Their Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Their Website": {
+      "main": [
+        [
+          {
+            "node": "Raven: Research the Company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raven: Research the Company": {
+      "main": [
+        [
+          {
+            "node": "Good Fit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Good Fit?": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

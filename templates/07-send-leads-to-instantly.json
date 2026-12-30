@@ -1,0 +1,184 @@
+{
+  "name": "Send a Raven team's leads to an Instantly campaign",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Send a team's leads to Instantly\n\nGets the leads one of your Raven teams found and adds each one with an email to an Instantly campaign, with its opening line.\n\n### Setup\n1. Install `@ravenoutreach/n8n-nodes-raven` under **Settings > Community nodes**.\n2. Make a Raven API key at https://ravenoutreach.com/app/keys and save it as a **Raven API** credential.\n3. In **Which Team and Campaign**, paste the team's ID (use Raven's **Research Team > List** to see your teams) and your Instantly campaign's ID.\n4. In **Add to Instantly**, make a **Header Auth** credential: name `Authorization`, value `Bearer` and your Instantly API key.\n5. Use `{{personalization}}` in your campaign for the opening line.\n\nGetting leads is free. Instantly skips anyone already in the campaign, so you can run it again.",
+        "width": 460,
+        "height": 500
+      },
+      "id": "node-1",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "node-2",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "team_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "campaign_id",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-3",
+      "name": "Which Team and Campaign",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "lead",
+        "operation": "getMany",
+        "leadsTeamId": "={{ $json.team_id }}",
+        "returnAll": true
+      },
+      "id": "node-4",
+      "name": "Get Leads",
+      "type": "@ravenoutreach/n8n-nodes-raven.raven",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ !!$json.email && !$json.removed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "node-5",
+      "name": "Can Be Emailed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.instantly.ai/api/v2/leads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign: $('Which Team and Campaign').first().json.campaign_id, email: $json.email, first_name: $json.first_name, last_name: $json.last_name, company_name: $json.company, website: $json.website, personalization: $json.opening_line, skip_if_in_campaign: true }) }}",
+        "options": {}
+      },
+      "id": "node-6",
+      "name": "Add to Instantly",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Which Team and Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which Team and Campaign": {
+      "main": [
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads": {
+      "main": [
+        [
+          {
+            "node": "Can Be Emailed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Can Be Emailed?": {
+      "main": [
+        [
+          {
+            "node": "Add to Instantly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
