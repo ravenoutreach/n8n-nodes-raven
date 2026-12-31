@@ -32,13 +32,15 @@ n8n checks the key when you save it.
 | Email | Find | Finds the email a website publishes and the page it's on, and checks that it can get mail. Free, up to your plan's daily number of checks. |
 | Outreach Message | Draft Message | Reads a website and writes an email, LinkedIn message or contact form note. It can also find the published email (in `contact`) and say whether the company fits (in `matches`). |
 | Research Team | Create | Starts a team that finds leads from a brief, within a budget. |
-| | Get | Shows a team's status, plan and progress. `still_working` says whether waiting longer can bring more leads. |
-| | List | Lists your teams that aren't archived. |
+| | Get | Shows a team's status and progress. `still_working` says whether waiting longer can bring more leads. |
+| | Get Many | Lists your teams. |
 | | Approve Plan | Approves the plan a team proposed. Only for teams that ask first. |
 | | Set State | Pauses, resumes or archives a team. |
 | | Purge Data | Permanently deletes what an archived team's research found. Rows in your Lead Lists in Raven stay. |
-| Lead | Get Many | Gets the leads of a team or one of its segments. |
+| Lead | Get Many | Gets the leads of a team, or of one of its lists. |
 | Account | Get Balance | Shows your plan, the funds left, and whether your team can work now. |
+
+Each answer holds the most useful fields. Turn **Simplify** off to get everything Raven returns, such as a team's plan or a lead's phone number and country.
 
 ### Waiting for a team
 

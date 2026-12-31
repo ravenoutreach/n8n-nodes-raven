@@ -102,12 +102,34 @@ describe('following a team', () => {
 		}
 	});
 
+	it('waits for a change only when asked to', async () => {
+		const get = { resource: 'team', operation: 'get', teamId: 't1' };
+		const at = async (getOptions) => (await run({ ...get, getOptions }, [ok({})])).calls[0].qs;
+		assert.equal(await at({}), undefined);
+		assert.deepEqual(await at({ waitSeconds: 90, waitFor: 'plan' }), { wait: 55, wait_for: 'plan' });
+	});
+
+	it('offers teams by name, archived ones last', async () => {
+		const teams = [
+			{ id: 't1', name: 'Tailors', status: 'archived' },
+			{ id: 't2', name: 'Agencies in Texas', status: 'running' },
+			{ id: 't3', name: 'Agencies in Ohio', status: 'archived' },
+		];
+		const search = (filter) => new Raven().methods.listSearch.searchTeams.call(
+			{ getCredentials: async () => ({}), helpers: { httpRequestWithAuthentication: async () => ({ teams }) } }, filter);
+		assert.deepEqual((await search()).results.map((r) => r.value), ['t2', 't1', 't3']);
+		assert.deepEqual((await search('agencies')).results, [
+			{ name: 'Agencies in Texas', value: 't2' },
+			{ name: 'Agencies in Ohio (archived)', value: 't3' },
+		]);
+	});
+
 	it('archives and purges', async () => {
 		const archived = await run({ resource: 'team', operation: 'setState', teamId: 't1', teamAction: 'archive' }, [ok({ status: 'archived' })]);
 		assert.equal(archived.calls[0].url, 'https://api.ravenoutreach.com/v1/teams/t1/archive');
 		const purged = await run({ resource: 'team', operation: 'purge', teamId: 't1' }, [ok({ deleted: { leads: 12 } })]);
 		assert.equal(purged.calls[0].url, 'https://api.ravenoutreach.com/v1/teams/t1/purge');
-		assert.equal(purged.items[0].deleted.leads, 12);
+		assert.deepEqual(purged.items, [{ deleted: true }]);
 	});
 });
 
@@ -127,7 +149,7 @@ describe('websites and leads', () => {
 	});
 
 	it('gets every page of leads, and waits only for the first', async () => {
-		const { calls, items } = await run({ resource: 'lead', operation: 'getMany', leadsTeamId: 't1', returnAll: true, leadsWaitSeconds: 90 }, [
+		const { calls, items } = await run({ resource: 'lead', operation: 'getMany', leadsTeamId: 't1', returnAll: true, leadOptions: { waitSeconds: 90 } }, [
 			ok({ leads: [{ id: 'l1' }], next_cursor: 'c2' }),
 			ok({ leads: [{ id: 'l2' }] }),
 		]);
@@ -136,6 +158,23 @@ describe('websites and leads', () => {
 			{ team_id: 't1', limit: 200, cursor: 'c2' },
 		]);
 		assert.deepEqual(items.map((l) => l.id), ['l1', 'l2']);
+	});
+});
+
+describe('Simplify', () => {
+	const find = { resource: 'email', operation: 'find', url: 'acme.example' };
+	const answer = { status: 'verified', email: 'maya@acme.example', pages_crawled: 6, compliance: ['robots_txt_honored'] };
+
+	it('keeps the useful fields, and everything when turned off', async () => {
+		assert.deepEqual((await run(find, [ok(answer)])).items, [{ status: 'verified', email: 'maya@acme.example' }]);
+		assert.deepEqual((await run({ ...find, simplify: false }, [ok(answer)])).items, [answer]);
+	});
+
+	it('returns at most 10 fields', () => {
+		const every = new Proxy({}, { get: () => 1 });
+		for (const kind of ['account', 'email', 'lead', 'outreach', 'team']) {
+			assert.ok(Object.keys(helpers.simplify(kind, every)).length <= 10, kind);
+		}
 	});
 });
 
@@ -199,8 +238,12 @@ describe('templates', () => {
 				for (const field of Object.keys(parameters)) {
 					if (['descriptionType', 'toolDescription'].includes(field)) continue; // n8n's own, on tools
 					const shown = properties.filter((p) => p.name === field).some((p) =>
-						Object.entries(p.displayOptions?.show ?? {}).every(([key, values]) => values.includes(parameters[key])));
+						Object.entries(p.displayOptions?.show ?? {}).every(([key, values]) => values.includes(parameters[key])) &&
+						!Object.entries(p.displayOptions?.hide ?? {}).some(([key, values]) => values.includes(parameters[key])));
 					assert.ok(shown, `${name}: ${field} isn't a field of ${parameters.resource} ${parameters.operation}`);
+				}
+				for (const p of properties.filter((q) => q.type === 'resourceLocator' && q.name in parameters)) {
+					assert.equal(parameters[p.name].__rl, true, `${name}: ${p.name} isn't in the form n8n saves`);
 				}
 				for (const p of properties.filter((q) => q.type === 'collection' && parameters[q.name])) {
 					for (const option of Object.keys(parameters[p.name])) assert.ok(p.options.some((o) => o.name === option), `${name}: no option ${option}`);

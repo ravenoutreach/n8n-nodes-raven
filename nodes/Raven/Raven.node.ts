@@ -3,8 +3,11 @@ import type {
 	IExecuteFunctions,
 	IHttpRequestMethods,
 	IHttpRequestOptions,
+	ILoadOptionsFunctions,
 	IN8nHttpFullResponse,
+	INodeListSearchResult,
 	INodeExecutionData,
+	INodeProperties,
 	INodeType,
 	INodeTypeDescription,
 	JsonObject,
@@ -17,17 +20,51 @@ import {
 	describeError,
 	normalizeBaseUrl,
 	retryAfter,
+	simplify,
+	teamChoices,
 	teamStillWorking,
 } from './helpers';
 
 /** How many times one request is sent again when Raven asks to wait a moment. */
 const MAX_RETRIES = 3;
 
+/** A team, picked from a list or given by its ID. */
+const teamField: Omit<INodeProperties, 'name' | 'required' | 'displayOptions'> = {
+	displayName: 'Team',
+	type: 'resourceLocator',
+	default: { mode: 'list', value: '' },
+	description: 'The research team to work with',
+	modes: [
+		{
+			displayName: 'From List',
+			name: 'list',
+			type: 'list',
+			placeholder: 'Select a team...',
+			typeOptions: { searchListMethod: 'searchTeams', searchable: true },
+		},
+		{
+			displayName: 'By ID',
+			name: 'id',
+			type: 'string',
+			placeholder: 'e.g. 6807d100-c782-4958-8f7f-2bd4b3869687',
+			validation: [
+				{
+					type: 'regex',
+					properties: {
+						regex: '^\\s*[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\\s*$',
+						errorMessage: 'Not a valid team ID',
+					},
+				},
+			],
+		},
+	],
+};
+
 export class Raven implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Raven',
 		name: 'raven',
-		icon: 'file:raven.svg',
+		icon: { light: 'file:raven.svg', dark: 'file:raven.dark.svg' },
 		group: ['transform'],
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
@@ -78,7 +115,7 @@ export class Raven implements INodeType {
 						description: 'Have a team find leads for you, and follow its work',
 					},
 				],
-				default: 'outreach',
+				default: 'email',
 			},
 
 			// --- Outreach Writer operations ---
@@ -92,7 +129,7 @@ export class Raven implements INodeType {
 					{
 						name: 'Draft Message',
 						value: 'draft',
-						action: 'Draft a message for a website',
+						action: 'Draft outreach message',
 						description:
 							'Read a website and write an email, LinkedIn message or contact form note to the company. Takes a little of your team\'s paid time.',
 					},
@@ -111,7 +148,7 @@ export class Raven implements INodeType {
 					{
 						name: 'Find',
 						value: 'find',
-						action: 'Find the email a website publishes',
+						action: 'Find published email',
 						description:
 							'Read a website\'s home, contact and legal pages for its published email, and check that the address can get mail. Free.',
 					},
@@ -130,39 +167,39 @@ export class Raven implements INodeType {
 					{
 						name: 'Approve Plan',
 						value: 'approvePlan',
-						action: 'Approve a team plan',
+						action: 'Approve team plan',
 						description: 'Approve the plan a team proposed, so it starts to work',
 					},
 					{
 						name: 'Create',
 						value: 'create',
-						action: 'Create a research team',
+						action: 'Create research team',
 						description: 'Start a team that finds leads from a brief. Its time is paid from your funds or monthly plan.',
 					},
 					{
 						name: 'Get',
 						value: 'get',
-						action: 'Get a research team',
+						action: 'Get research team',
 						description:
 							'Get a team\'s status, plan and progress. The still_working field says whether waiting longer can bring more leads.',
 					},
 					{
-						name: 'List',
-						value: 'list',
-						action: 'List research teams',
-						description: 'List the teams that aren\'t archived',
+						name: 'Get Many',
+						value: 'getMany',
+						action: 'Get many research teams',
+						description: 'List your research teams',
 					},
 					{
 						name: 'Purge Data',
 						value: 'purge',
-						action: 'Purge an archived team',
+						action: 'Purge archived team data',
 						description:
 							'Permanently delete what an archived team\'s research found. Rows in your Lead Lists in Raven stay.',
 					},
 					{
 						name: 'Set State',
 						value: 'setState',
-						action: 'Change the state of a team',
+						action: 'Set team state',
 						description: 'Pause, resume, or archive a research team',
 					},
 				],
@@ -198,7 +235,7 @@ export class Raven implements INodeType {
 					{
 						name: 'Get Balance',
 						value: 'get',
-						action: 'Get the account and its balance',
+						action: 'Get account balance',
 						description: 'Get the plan, the funds left, and whether the team can work now',
 					},
 				],
@@ -212,7 +249,7 @@ export class Raven implements INodeType {
 				type: 'string',
 				required: true,
 				default: '',
-				placeholder: 'https://acme.example',
+				placeholder: 'e.g. https://example.com',
 				displayOptions: { show: { resource: ['outreach', 'email'] } },
 				description: 'Public website URL or bare domain',
 			},
@@ -224,6 +261,7 @@ export class Raven implements INodeType {
 				typeOptions: { rows: 2 },
 				default: '',
 				displayOptions: { show: { resource: ['outreach'], operation: ['draft'] } },
+				placeholder: 'e.g. Automated website testing for agencies',
 				description: 'What you offer or why you are reaching out',
 			},
 			{
@@ -244,6 +282,7 @@ export class Raven implements INodeType {
 				displayName: 'Also Find Published Email',
 				name: 'findEmail',
 				type: 'boolean',
+				required: true,
 				default: false,
 				displayOptions: { show: { resource: ['outreach'], operation: ['draft'] } },
 				description:
@@ -262,7 +301,8 @@ export class Raven implements INodeType {
 						name: 'tone',
 						type: 'string',
 						default: '',
-						description: 'Optional style, tone, or CTA instructions',
+						placeholder: 'e.g. Friendly, and ask for a 15 minute call',
+						description: 'How the message sounds and what it asks for',
 					},
 					{
 						displayName: 'Who Is a Good Fit',
@@ -284,7 +324,7 @@ export class Raven implements INodeType {
 				typeOptions: { rows: 4 },
 				required: true,
 				default: '',
-				placeholder: 'Independent Shopify agencies in Texas with 2-25 people that publish a studio contact email.',
+				placeholder: 'e.g. Independent Shopify agencies in Texas with 2 to 25 people that publish a contact email',
 				displayOptions: { show: { resource: ['team'], operation: ['create'] } },
 				description: 'Describe who to find: business type, location, observable site signals, and exclusions (20-4000 chars)',
 			},
@@ -296,6 +336,7 @@ export class Raven implements INodeType {
 				typeOptions: { rows: 2 },
 				default: '',
 				displayOptions: { show: { resource: ['team'], operation: ['create'] } },
+				placeholder: 'e.g. Automated website testing for agencies',
 				description: 'What you offer the people it finds: it decides who fits and what each opening line says',
 			},
 			{
@@ -322,6 +363,7 @@ export class Raven implements INodeType {
 				displayName: 'Start Without Asking',
 				name: 'unattended',
 				type: 'boolean',
+				required: true,
 				default: true,
 				displayOptions: { show: { resource: ['team'], operation: ['create'] } },
 				description:
@@ -401,49 +443,64 @@ export class Raven implements INodeType {
 
 			// === Team ID shared field ===
 			{
-				displayName: 'Team ID',
+				...teamField,
 				name: 'teamId',
-				type: 'string',
 				required: true,
-				default: '',
 				displayOptions: {
 					show: {
 						resource: ['team'],
 						operation: ['get', 'approvePlan', 'setState', 'purge'],
 					},
 				},
-				description: 'UUID of the Raven research team',
 			},
 			{
-				displayName: 'Wait Seconds (Long-Poll)',
-				name: 'waitSeconds',
-				type: 'number',
-				typeOptions: { minValue: 0, maxValue: 55 },
-				default: 0,
+				displayName: 'Options',
+				name: 'getOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
 				displayOptions: { show: { resource: ['team'], operation: ['get'] } },
-				description: 'Seconds (0-55) to wait for a status, plan, or lead count change before returning',
-			},
-			{
-				displayName: 'Wait For',
-				name: 'waitFor',
-				type: 'options',
-				required: true,
 				options: [
-					{ name: 'Status Change', value: 'status' },
-					{ name: 'Plan Ready', value: 'plan' },
-					{ name: 'New Leads', value: 'leads' },
+					{
+						displayName: 'Wait For',
+						name: 'waitFor',
+						type: 'options',
+						options: [
+							{ name: 'New Leads', value: 'leads' },
+							{ name: 'Plan Ready', value: 'plan' },
+							{ name: 'Status Change', value: 'status' },
+						],
+						default: 'status',
+						description: 'What ends the wait early. It needs Wait Seconds.',
+					},
+					{
+						displayName: 'Wait Seconds',
+						name: 'waitSeconds',
+						type: 'number',
+						typeOptions: { minValue: 0, maxValue: 55 },
+						default: 30,
+						description: 'How long to wait for a change before answering, up to 55 seconds',
+					},
 				],
-				default: 'status',
-				displayOptions: { show: { resource: ['team'], operation: ['get'] } },
 			},
 			{
-				displayName: 'Plan Version',
-				name: 'planVersion',
-				type: 'number',
-				typeOptions: { minValue: 0 },
-				default: 0,
+				displayName: 'Options',
+				name: 'approveOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
 				displayOptions: { show: { resource: ['team'], operation: ['approvePlan'] } },
-				description: 'The version of the plan you read, so a newer one isn\'t approved unseen. 0 approves the current one.',
+				options: [
+					{
+						displayName: 'Plan Version',
+						name: 'planVersion',
+						type: 'number',
+						typeOptions: { minValue: 0 },
+						default: 0,
+						description:
+							'The version of the plan you read, so a newer one isn\'t approved unseen. 0 approves the current one.',
+					},
+				],
 			},
 			{
 				displayName: 'Action',
@@ -455,26 +512,61 @@ export class Raven implements INodeType {
 					{ name: 'Resume', value: 'resume' },
 					{ name: 'Archive', value: 'archive' },
 				],
-				default: 'archive',
+				default: 'pause',
 				displayOptions: { show: { resource: ['team'], operation: ['setState'] } },
+				description: 'Pause stops the work until you resume it. Archive ends it.',
+			},
+			{
+				displayName: 'Options',
+				name: 'teamListOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: { show: { resource: ['team'], operation: ['getMany'] } },
+				options: [
+					{
+						displayName: 'Include Archived',
+						name: 'includeArchived',
+						type: 'boolean',
+						default: false,
+						description: 'Whether to list archived teams too',
+					},
+				],
 			},
 
 			// === Lead Get Many fields ===
 			{
-				displayName: 'Team ID',
-				name: 'leadsTeamId',
-				type: 'string',
-				default: '',
+				displayName: 'From',
+				name: 'leadsFrom',
+				type: 'options',
+				required: true,
+				options: [
+					{ name: 'Lead List', value: 'list' },
+					{ name: 'Research Team', value: 'team' },
+				],
+				default: 'team',
 				displayOptions: { show: { resource: ['lead'], operation: ['getMany'] } },
-				description: 'Filter leads by Team ID (provide Team ID or Lead List ID)',
+				description: 'Whose leads to get',
+			},
+			{
+				...teamField,
+				name: 'leadsTeamId',
+				required: true,
+				displayOptions: {
+					show: { resource: ['lead'], operation: ['getMany'], leadsFrom: ['team'] },
+				},
 			},
 			{
 				displayName: 'Lead List ID',
 				name: 'leadsListId',
 				type: 'string',
+				required: true,
 				default: '',
-				displayOptions: { show: { resource: ['lead'], operation: ['getMany'] } },
-				description: 'Filter leads by Lead List ID',
+				placeholder: 'e.g. 030ba6b5-a705-4d71-81da-e6530fb3a9a6',
+				displayOptions: {
+					show: { resource: ['lead'], operation: ['getMany'], leadsFrom: ['list'] },
+				},
+				description: 'The ID of one of a team\'s lists, from the lists field of Research Team > Get with Simplify off',
 			},
 			{
 				displayName: 'Return All',
@@ -496,15 +588,51 @@ export class Raven implements INodeType {
 				},
 			},
 			{
-				displayName: 'Wait Seconds (Long-Poll)',
-				name: 'leadsWaitSeconds',
-				type: 'number',
-				typeOptions: { minValue: 0, maxValue: 55 },
-				default: 0,
+				displayName: 'Options',
+				name: 'leadOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
 				displayOptions: { show: { resource: ['lead'], operation: ['getMany'] } },
-				description: 'Seconds (0-55) to wait for new leads when none are ready yet',
+				options: [
+					{
+						displayName: 'Wait Seconds',
+						name: 'waitSeconds',
+						type: 'number',
+						typeOptions: { minValue: 0, maxValue: 55 },
+						default: 30,
+						description: 'How long to wait for leads when there are none yet, up to 55 seconds',
+					},
+				],
+			},
+
+			// === Every operation that answers with more than a few fields ===
+			{
+				displayName: 'Simplify',
+				name: 'simplify',
+				type: 'boolean',
+				required: true,
+				default: true,
+				displayOptions: { hide: { operation: ['purge'] } },
+				description: 'Whether to return a simplified version of the response instead of the raw data',
 			},
 		],
+	};
+
+	methods = {
+		listSearch: {
+			async searchTeams(this: ILoadOptionsFunctions, filter?: string): Promise<INodeListSearchResult> {
+				const credentials = await this.getCredentials('ravenApi');
+				const res = (await this.helpers.httpRequestWithAuthentication.call(this, 'ravenApi', {
+					method: 'GET',
+					url: `${normalizeBaseUrl(String(credentials.baseUrl ?? ''))}/v1/teams`,
+					// Only an archived team can be purged, so archived ones are offered too.
+					qs: { include_archived: true },
+					json: true,
+				})) as IDataObject;
+				return { results: teamChoices(res.teams, filter) };
+			},
+		},
 	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
@@ -559,8 +687,18 @@ export class Raven implements INodeType {
 			}
 		};
 
+		const teamIdOf = (i: number, field: string): string => {
+			const id = String(this.getNodeParameter(field, i, '', { extractValue: true }) ?? '').trim();
+			if (!id) throw new NodeOperationError(this.getNode(), 'Choose a team.', { itemIndex: i });
+			return id;
+		};
+
 		for (let i = 0; i < items.length; i++) {
 			try {
+				const simple = this.getNodeParameter('simplify', i, true) as boolean;
+				const add = (kind: Parameters<typeof simplify>[0], json: IDataObject) =>
+					returnData.push({ json: simple ? simplify(kind, json) : json, pairedItem: { item: i } });
+				const withWork = (team: IDataObject) => ({ ...team, still_working: teamStillWorking(team) });
 				const resource = this.getNodeParameter('resource', i) as string;
 				const operation = this.getNodeParameter('operation', i) as string;
 
@@ -578,15 +716,13 @@ export class Raven implements INodeType {
 						tone: opts.tone as string | undefined,
 						brief: opts.brief as string | undefined,
 					});
-					const res = await apiCall(i, 'POST', '/v1/outreach/draft', body);
-					returnData.push({ json: res, pairedItem: { item: i } });
+					add('outreach', await apiCall(i, 'POST', '/v1/outreach/draft', body));
 				} else if (resource === 'email' && operation === 'find') {
 					const rawUrl = String(this.getNodeParameter('url', i) ?? '').trim();
 					if (!rawUrl) {
 						throw new NodeOperationError(this.getNode(), 'Website URL is required.', { itemIndex: i });
 					}
-					const res = await apiCall(i, 'POST', '/v1/email/find', { url: rawUrl });
-					returnData.push({ json: res, pairedItem: { item: i } });
+					add('email', await apiCall(i, 'POST', '/v1/email/find', { url: rawUrl }));
 				} else if (resource === 'team') {
 					if (operation === 'create') {
 						const brief = String(this.getNodeParameter('brief', i) ?? '').trim();
@@ -638,66 +774,48 @@ export class Raven implements INodeType {
 								);
 							}
 						}
-						returnData.push({ json: res, pairedItem: { item: i } });
+						add('team', withWork(res));
 					} else if (operation === 'get') {
-						const teamId = String(this.getNodeParameter('teamId', i) ?? '').trim();
-						if (!teamId) {
-							throw new NodeOperationError(this.getNode(), 'Team ID is required.', { itemIndex: i });
-						}
-						const waitSeconds = this.getNodeParameter('waitSeconds', i, 0) as number;
-						const waitFor = this.getNodeParameter('waitFor', i, 'status') as string;
+						const teamId = teamIdOf(i, 'teamId');
+						const opts = this.getNodeParameter('getOptions', i, {}) as IDataObject;
+						const waitSeconds = Number(opts.waitSeconds ?? 0);
 						const qs: Record<string, string | number> = {};
 						if (waitSeconds > 0) {
 							qs.wait = Math.min(Math.round(waitSeconds), 55);
-							qs.wait_for = waitFor;
+							qs.wait_for = String(opts.waitFor ?? 'status');
 						}
-						const res = await apiCall(i, 'GET', `/v1/teams/${encodeURIComponent(teamId)}`, undefined, qs);
-						returnData.push({
-							json: { ...res, still_working: teamStillWorking(res) },
-							pairedItem: { item: i },
-						});
-					} else if (operation === 'list') {
-						const res = await apiCall(i, 'GET', '/v1/teams');
-						const teams = Array.isArray(res.teams) ? (res.teams as IDataObject[]) : [];
-						for (const team of teams) {
-							returnData.push({ json: team, pairedItem: { item: i } });
+						add('team', withWork(await apiCall(i, 'GET', `/v1/teams/${encodeURIComponent(teamId)}`, undefined, qs)));
+					} else if (operation === 'getMany') {
+						const opts = this.getNodeParameter('teamListOptions', i, {}) as IDataObject;
+						const res = await apiCall(i, 'GET', '/v1/teams', undefined, opts.includeArchived ? { include_archived: 'true' } : {});
+						for (const team of Array.isArray(res.teams) ? (res.teams as IDataObject[]) : []) {
+							add('team', withWork(team));
 						}
 					} else if (operation === 'approvePlan') {
-						const teamId = String(this.getNodeParameter('teamId', i) ?? '').trim();
-						if (!teamId) {
-							throw new NodeOperationError(this.getNode(), 'Team ID is required.', { itemIndex: i });
-						}
-						const version = this.getNodeParameter('planVersion', i) as number;
+						const teamId = teamIdOf(i, 'teamId');
+						const opts = this.getNodeParameter('approveOptions', i, {}) as IDataObject;
 						const res = await apiCall(i, 'POST', `/v1/teams/${encodeURIComponent(teamId)}/plan/approve`, {
-							version: Math.round(version),
+							version: Math.round(Number(opts.planVersion ?? 0)),
 						});
-						returnData.push({ json: res, pairedItem: { item: i } });
+						add('team', withWork(res));
 					} else if (operation === 'setState') {
-						const teamId = String(this.getNodeParameter('teamId', i) ?? '').trim();
-						if (!teamId) {
-							throw new NodeOperationError(this.getNode(), 'Team ID is required.', { itemIndex: i });
-						}
+						const teamId = teamIdOf(i, 'teamId');
 						const action = this.getNodeParameter('teamAction', i) as string;
-						const res = await apiCall(i, 'POST', `/v1/teams/${encodeURIComponent(teamId)}/${action}`);
-						returnData.push({ json: res, pairedItem: { item: i } });
+						add('team', withWork(await apiCall(i, 'POST', `/v1/teams/${encodeURIComponent(teamId)}/${action}`)));
 					} else if (operation === 'purge') {
-						const teamId = String(this.getNodeParameter('teamId', i) ?? '').trim();
-						if (!teamId) {
-							throw new NodeOperationError(this.getNode(), 'Team ID is required.', { itemIndex: i });
-						}
-						const res = await apiCall(i, 'POST', `/v1/teams/${encodeURIComponent(teamId)}/purge`);
-						returnData.push({ json: res, pairedItem: { item: i } });
+						await apiCall(i, 'POST', `/v1/teams/${encodeURIComponent(teamIdOf(i, 'teamId'))}/purge`);
+						returnData.push({ json: { deleted: true }, pairedItem: { item: i } });
 					}
 				} else if (resource === 'lead' && operation === 'getMany') {
-					const teamId = String(this.getNodeParameter('leadsTeamId', i, '') ?? '').trim();
-					const listId = String(this.getNodeParameter('leadsListId', i, '') ?? '').trim();
-					if (!teamId && !listId) {
-						throw new NodeOperationError(this.getNode(), 'Provide either Team ID or Lead List ID.', {
-							itemIndex: i,
-						});
+					const fromList = this.getNodeParameter('leadsFrom', i, 'team') === 'list';
+					const teamId = fromList ? '' : teamIdOf(i, 'leadsTeamId');
+					const listId = fromList ? String(this.getNodeParameter('leadsListId', i, '') ?? '').trim() : '';
+					if (fromList && !listId) {
+						throw new NodeOperationError(this.getNode(), 'Lead List ID is required.', { itemIndex: i });
 					}
 					const returnAll = this.getNodeParameter('returnAll', i, true) as boolean;
-					const waitSeconds = this.getNodeParameter('leadsWaitSeconds', i, 0) as number;
+					const opts = this.getNodeParameter('leadOptions', i, {}) as IDataObject;
+					const waitSeconds = Number(opts.waitSeconds ?? 0);
 					const limit = returnAll ? 200 : (this.getNodeParameter('limit', i, 50) as number);
 
 					let cursor = '';
@@ -713,14 +831,13 @@ export class Raven implements INodeType {
 						const res = await apiCall(i, 'GET', '/v1/leads', undefined, qs);
 						const leads = Array.isArray(res.leads) ? (res.leads as IDataObject[]) : [];
 						for (const lead of leads) {
-							returnData.push({ json: lead, pairedItem: { item: i } });
+							add('lead', lead);
 						}
 						cursor = typeof res.next_cursor === 'string' ? res.next_cursor : '';
 						page++;
 					} while (returnAll && cursor && page < 100);
 				} else if (resource === 'account' && operation === 'get') {
-					const res = await apiCall(i, 'GET', '/v1/account');
-					returnData.push({ json: res, pairedItem: { item: i } });
+					add('account', await apiCall(i, 'GET', '/v1/account'));
 				}
 			} catch (error) {
 				if (this.continueOnFail()) {

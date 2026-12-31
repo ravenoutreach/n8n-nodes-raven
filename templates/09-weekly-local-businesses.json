@@ -119,7 +119,11 @@
       "parameters": {
         "resource": "team",
         "operation": "get",
-        "teamId": "={{ $('Raven: Create the Team').first().json.id }}"
+        "teamId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Raven: Create the Team').first().json.id }}"
+        }
       },
       "id": "node-7",
       "name": "Check on the Team",
@@ -169,8 +173,14 @@
       "parameters": {
         "resource": "lead",
         "operation": "getMany",
-        "leadsTeamId": "={{ $('Raven: Create the Team').first().json.id }}",
-        "returnAll": true
+        "leadsFrom": "team",
+        "leadsTeamId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Raven: Create the Team').first().json.id }}"
+        },
+        "returnAll": true,
+        "simplify": false
       },
       "id": "node-9",
       "name": "Get Leads",
@@ -363,7 +373,11 @@
       "parameters": {
         "resource": "team",
         "operation": "setState",
-        "teamId": "={{ $('Raven: Create the Team').first().json.id }}",
+        "teamId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Raven: Create the Team').first().json.id }}"
+        },
         "teamAction": "archive"
       },
       "id": "node-12",
@@ -380,7 +394,11 @@
       "parameters": {
         "resource": "team",
         "operation": "purge",
-        "teamId": "={{ $('Raven: Create the Team').first().json.id }}"
+        "teamId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Raven: Create the Team').first().json.id }}"
+        }
       },
       "id": "node-13",
       "name": "Purge Its Research",

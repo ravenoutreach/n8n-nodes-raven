@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import type { IDataObject } from 'n8n-workflow';
 
 /** The most exclusions Raven takes in one request; more go in further ones. */
 export const INLINE_MAX_EMAIL_HASHES = 20_000;
@@ -176,6 +177,36 @@ export function teamStillWorking(team: { status?: unknown; waiting_on_you?: unkn
 	// budget_paused: today's hours are used, and it goes on at midnight.
 	const working = ['planning', 'running', 'budget_paused'].includes(String(team.status ?? ''));
 	return working && team.waiting_on_you !== 'answers';
+}
+
+/** The fields Simplify keeps, the most used ones first: at most 10 of each. */
+const SIMPLE_FIELDS = {
+	account: ['id', 'name', 'can_work', 'funds_usd', 'pays_with', 'plan', 'month', 'billing_url'],
+	email: ['status', 'email', 'email_type', 'website', 'source_url', 'evidence_excerpt', 'phone', 'country', 'reason'],
+	lead: ['id', 'email', 'first_name', 'last_name', 'title', 'company', 'website', 'opening_line', 'fit_reason', 'source_url'],
+	outreach: ['status', 'subject', 'message', 'contact', 'company', 'website', 'summary', 'matches', 'fit_reason', 'reason'],
+	team: ['id', 'name', 'status', 'still_working', 'waiting_on_you', 'next_action', 'leads_verified', 'target_leads', 'used_usd', 'budget_usd'],
+};
+
+export function simplify(kind: keyof typeof SIMPLE_FIELDS, data: IDataObject): IDataObject {
+	const out: IDataObject = {};
+	for (const field of SIMPLE_FIELDS[kind]) {
+		if (data[field] !== undefined) out[field] = data[field];
+	}
+	return out;
+}
+
+/** The teams to pick from, those that aren't archived first. */
+export function teamChoices(teams: unknown, filter = ''): Array<{ name: string; value: string }> {
+	const wanted = filter.trim().toLowerCase();
+	const archived = (team: IDataObject) => team.status === 'archived';
+	return (Array.isArray(teams) ? (teams as IDataObject[]) : [])
+		.filter((team) => String(team.name ?? '').toLowerCase().includes(wanted))
+		.sort((a, b) => Number(archived(a)) - Number(archived(b)))
+		.map((team) => ({
+			name: `${String(team.name || team.id)}${archived(team) ? ' (archived)' : ''}`,
+			value: String(team.id),
+		}));
 }
 
 interface RavenError {

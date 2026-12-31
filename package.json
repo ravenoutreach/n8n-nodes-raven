@@ -1,6 +1,6 @@
 {
   "name": "@ravenoutreach/n8n-nodes-raven",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "n8n node for Raven: find customers, leads with published emails and first messages from live public websites.",
   "keywords": [
     "n8n-community-node-package",
